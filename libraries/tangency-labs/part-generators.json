@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schema/library.schema.json",
+  "manifest_version": 1,
+  "id": "tangency-labs.part-generators",
+  "name": "Catalogue parts",
+  "publisher": "tangency-labs",
+  "repo": "tangency-labs/solidcraft-part-generators",
+  "release": {
+    "tag": "v0.1.0",
+    "asset": "part-generators-0.1.0.zip",
+    "sha256": "94e1bffa0600614ec9b2a1033a292f0b94696fdbcb155edededf97773dbffeb0",
+    "size": 7450722,
+    "commit": "419968051fb6df96001e0bf52ba4a04fc421e3e0"
+  },
+  "format": "folder",
+  "format_version": 1,
+  "min_solidcraft": "0.57.0",
+  "license": "Apache-2.0",
+  "description": "Parts generated from manufacturers' published catalogue dimensions by ordering code, each part spec-checked. Not affiliated with or endorsed by the manufacturers.",
+  "tags": [],
+  "homepage": "https://github.com/tangency-labs/solidcraft-part-generators",
+  "tier": "unverified"
+}
