@@ -3,6 +3,7 @@
 
     python3 scripts/check.py manifests [--network] [PATH ...]   # check manifests (default: all)
     python3 scripts/check.py pr --base SHA --head SHA --author LOGIN [--network]
+    python3 scripts/check.py resolve --resolved FILE [--failures FILE]   # pin tracking libraries
 
 `manifests` checks each manifest on its own and the index as a whole: the schema, the path,
 the id, unique ids, the licence. With --network it also looks up the repository, the release
@@ -10,6 +11,13 @@ and its asset on GitHub, downloads the asset and checks its SHA-256 and its file
 
 `pr` checks a pull request: which files it may change, the tier and example rules, then the
 `manifests` checks for every manifest it adds or changes (with --network for the release).
+
+`resolve` pins the libraries whose manifest tracks the latest release (repositories in
+.github/tracking.txt only): for each, the newest published non-pre-release release is checked
+exactly as a pinned release is (repository, release, asset size, download, file list), its
+SHA-256 and commit are recorded, and the pin is written to FILE (the `resolved` branch's
+releases.json). A release that fails leaves the last good pin in place and is written to the
+failures file. With --network, `manifests` and `pr` check a tracking library's current pin.
 
 Nothing from a library's repository is ever run. The asset is downloaded, hashed and its zip
 directory read; it is never unpacked. Needs Python 3.10+ and the `jsonschema` package.
@@ -41,6 +49,8 @@ LIBRARIES = "libraries"
 SCHEMA = ROOT / "schema" / "library.schema.json"
 SPDX = ROOT / "schema" / "spdx.json"
 MAINTAINERS = ROOT / ".github" / "maintainers.txt"
+# Repositories whose manifest may track the latest release instead of pinning one.
+TRACKING = ROOT / ".github" / "tracking.txt"
 
 # The largest asset CI downloads (GitHub's own limit for a release asset is 2 GiB).
 MAX_ASSET = 2 * 1024**3
@@ -218,6 +228,9 @@ def check_manifest(rel: str, data: dict, validator, spdx: dict, rep: Report) -> 
         owner = repo.split("/", 1)[0]
         if owner.lower() != publisher:
             rep.error(rel, f"repo {repo!r} is owned by {owner!r}, not the publisher {publisher!r}")
+    if tracks(data) and isinstance(repo, str) and not may_track(repo):
+        rep.error(rel, f"only repositories listed in .github/tracking.txt may track the latest release; pin a release "
+                       f"(tag, asset, sha256) for {repo}")
     lic = data.get("license")
     if isinstance(lic, str):
         errs, warns = check_license(lic, spdx)
@@ -226,6 +239,48 @@ def check_manifest(rel: str, data: dict, validator, spdx: dict, rep: Report) -> 
         for w in warns:
             rep.warn(rel, f"license: {w}")
     return rep.errors == before
+
+
+def tracks(data: dict) -> bool:
+    """True for a manifest whose release tracks the latest release instead of pinning one."""
+    return isinstance(data.get("release"), dict) and data["release"].get("track") == "latest"
+
+
+def trusted_trackers() -> list[str]:
+    """.github/tracking.txt: one `owner/*` or `owner/repo` per line, read from the checks' own checkout."""
+    if not TRACKING.exists():
+        return []
+    out = []
+    for line in TRACKING.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip().lower()
+        if line:
+            out.append(line)
+    return out
+
+
+def may_track(repo: str) -> bool:
+    repo = repo.lower()
+    owner = repo.split("/", 1)[0]
+    return any(t == repo or t == f"{owner}/*" for t in trusted_trackers())
+
+
+def load_resolved(path: str | None) -> dict:
+    """The resolved pins: {"resolved_version": 1, "libraries": {id: release}}; empty when there is no file yet."""
+    if not path or not Path(path).exists() or not Path(path).read_text(encoding="utf-8").strip():
+        return {"resolved_version": 1, "libraries": {}}
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    doc.setdefault("libraries", {})
+    return doc
+
+
+def pinned(data: dict, resolved: dict) -> dict | None:
+    """The manifest as clients see it: a tracking manifest with its resolved pin in place, or None before the first pin."""
+    if not tracks(data):
+        return data
+    pin = resolved.get("libraries", {}).get(data.get("id"))
+    if not pin:
+        return None
+    return {**data, "release": {k: v for k, v in pin.items() if k in ("tag", "asset", "sha256", "commit", "size")}}
 
 
 def check_unique(manifests: dict[str, dict], rep: Report) -> None:
@@ -317,7 +372,9 @@ def check_zip(rel: str, path: Path, rep: Report) -> None:
         rep.warn(rel, f"{len(other)} file(s) the Parts Library panel doesn't show: {shown}")
 
 
-def check_release(rel: str, data: dict, rep: Report, token: str | None, workdir: Path) -> None:
+def check_release(rel: str, data: dict, rep: Report, token: str | None, workdir: Path, fill: bool = False) -> None:
+    """Check the release a manifest pins. With fill (the resolver), the asset's SHA-256, size and the tag's commit are
+    recorded into data["release"] instead of compared; every other check is the same."""
     repo = data["repo"]
     release = data["release"]
     api = "https://api.github.com"
@@ -346,10 +403,12 @@ def check_release(rel: str, data: dict, rep: Report, token: str | None, workdir:
         return
     if rinfo.get("prerelease"):
         rep.warn(rel, f"release {tag} is marked as a pre-release")
-    if "commit" in release:
+    if "commit" in release or fill:
         status, cinfo = _get(f"{api}/repos/{repo}/commits/{_q(tag)}", token)
         if status != 200 or not cinfo:
             rep.error(rel, f"tag {tag!r} could not be resolved to a commit")
+        elif fill:
+            release["commit"] = cinfo.get("sha")
         elif cinfo.get("sha") != release["commit"]:
             rep.error(rel, f"tag {tag!r} points to {cinfo.get('sha')}, not {release['commit']}")
     asset = next((a for a in rinfo.get("assets", []) if a.get("name") == release["asset"]), None)
@@ -371,7 +430,10 @@ def check_release(rel: str, data: dict, rep: Report, token: str | None, workdir:
     except (urllib.error.URLError, ValueError, OSError) as e:
         rep.error(rel, f"downloading {release['asset']} failed: {e}")
         return
-    if digest != release["sha256"]:
+    if fill:
+        release["sha256"], release["size"] = digest, size
+        rep.ok(f"{rel}: {repo}@{tag}/{release['asset']} has SHA-256 {digest} ({size} bytes)")
+    elif digest != release["sha256"]:
         rep.error(rel, f"asset SHA-256 is {digest}, the manifest says {release['sha256']}")
     else:
         rep.ok(f"{rel}: {repo}@{tag}/{release['asset']} matches its SHA-256 ({size} bytes)")
@@ -463,8 +525,7 @@ def cmd_pr(args, rep: Report) -> None:
                 rep.error(rel, "a listed library keeps its id")
         if check_manifest(rel, data, validator, spdx, rep):
             if args.network:
-                with tempfile.TemporaryDirectory() as d:
-                    check_release(rel, data, rep, token, Path(d))
+                network_check(rel, data, rep, token, load_resolved(args.resolved))
             else:
                 rep.ok(f"{rel}: ok (release not checked without --network)")
     # Ids stay unique across the whole index, including entries this PR didn't touch.
@@ -476,11 +537,88 @@ def cmd_pr(args, rep: Report) -> None:
     check_unique(everything, rep)
 
 
+def network_check(rel: str, data: dict, rep: Report, token: str | None, resolved: dict) -> None:
+    """The release checks for a pinned manifest, or for a tracking manifest's current pin."""
+    pin = pinned(data, resolved)
+    if pin is None:
+        rep.ok(f"{rel}: tracks the latest release; not resolved yet")
+        return
+    with tempfile.TemporaryDirectory() as d:
+        check_release(rel, pin, rep, token, Path(d))
+
+
+def vtuple(tag: str) -> tuple:
+    m = re.fullmatch(r"v?(\d+(?:\.\d+)*)", tag or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def resolve_one(rel: str, data: dict, current: dict | None, token: str | None, force: bool) -> tuple[dict | None, list[str], str]:
+    """(new pin or None, error messages, note) for one tracking manifest."""
+    import fnmatch  # noqa: PLC0415
+    repo, glob = data["repo"], data["release"]["asset_glob"]
+    status, latest = _get(f"https://api.github.com/repos/{repo}/releases/latest", token)
+    if status != 200 or not latest:
+        return None, [f"{repo} has no published release (GitHub's latest release: HTTP {status})"], ""
+    tag = latest.get("tag_name", "")
+    if current and current.get("tag") == tag and not force:
+        return None, [], f"{rel}: still {tag}"
+    if current and vtuple(tag) and vtuple(current.get("tag", "")) and vtuple(tag) < vtuple(current["tag"]):
+        return None, [f"{repo}'s latest release {tag} is older than the listed {current['tag']}; the index never moves back"], ""
+    names = [a.get("name", "") for a in latest.get("assets", []) if fnmatch.fnmatchcase(a.get("name", ""), glob)]
+    if len(names) != 1:
+        return None, [f"release {tag} of {repo} has {len(names)} assets matching {glob!r} (needs exactly one): {names}"], ""
+    cand = {**data, "release": {"tag": tag, "asset": names[0]}}
+    sub = Report()
+    with tempfile.TemporaryDirectory() as d:
+        check_release(rel, cand, sub, token, Path(d), fill=True)
+    # The pinned manifest clients will see must pass the same manifest checks as any pinned one.
+    if not sub.errors:
+        check_manifest(rel, cand, load_validator(), _spdx(), sub)
+    errors = [ln for ln in sub.lines if ln.startswith("- **error**")]
+    if errors:
+        return None, errors, ""
+    pin = {k: cand["release"][k] for k in ("tag", "asset", "sha256", "size", "commit") if k in cand["release"]}
+    pin["published_at"] = latest.get("published_at")
+    return pin, [], f"{rel}: {current.get('tag') if current else 'nothing'} -> {tag}"
+
+
+def cmd_resolve(args, rep: Report) -> None:
+    token = os.environ.get("GITHUB_TOKEN")
+    resolved = load_resolved(args.resolved)
+    validator, spdx = load_validator(), _spdx()
+    failures = []
+    for rel in all_manifests():
+        data = read_manifest(rel, rep)
+        if data is None or not tracks(data) or data.get("example"):
+            continue
+        if not check_manifest(rel, data, validator, spdx, rep):
+            continue
+        lid = data["id"]
+        pin, errors, note = resolve_one(rel, data, resolved["libraries"].get(lid), token, args.force)
+        if pin:
+            resolved["libraries"][lid] = pin
+        if note:
+            rep.ok(note)
+        if errors:
+            failures.append({"id": lid, "repo": data["repo"], "manifest": rel, "errors": errors,
+                             "kept": (resolved["libraries"].get(lid) or {}).get("tag")})
+            for e in errors:
+                rep.warn(rel, f"not listed, kept {failures[-1]['kept'] or 'nothing'}: {e}")
+    # Drop pins of libraries that no longer track (or are gone), so the file never lists more than the manifests do.
+    live = {d["id"] for d in (read_manifest(r, Report()) for r in all_manifests()) if d and tracks(d) and "id" in d}
+    resolved["libraries"] = {k: v for k, v in sorted(resolved["libraries"].items()) if k in live}
+    resolved["resolved_version"] = 1
+    Path(args.resolved).write_text(json.dumps(resolved, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.failures:
+        Path(args.failures).write_text(json.dumps(failures, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def cmd_manifests(args, rep: Report) -> None:
     validator = load_validator()
     spdx = _spdx()
     paths = args.paths or all_manifests()
     token = os.environ.get("GITHUB_TOKEN")
+    resolved = load_resolved(args.resolved)
     loaded: dict[str, dict] = {}
     for rel in paths:
         rel = Path(rel).resolve().relative_to(TREE).as_posix() if Path(rel).is_absolute() else Path(rel).as_posix()
@@ -490,8 +628,7 @@ def cmd_manifests(args, rep: Report) -> None:
         loaded[rel] = data
         if check_manifest(rel, data, validator, spdx, rep):
             if args.network:
-                with tempfile.TemporaryDirectory() as d:
-                    check_release(rel, data, rep, token, Path(d))
+                network_check(rel, data, rep, token, resolved)
             else:
                 rep.ok(f"{rel}: ok")
     for rel in all_manifests():
@@ -517,8 +654,13 @@ def main() -> int:
     p.add_argument("--head", required=True)
     p.add_argument("--author", required=True)
     p.add_argument("--network", action="store_true")
-    for sp in (m, p):
+    r = sub.add_parser("resolve", help="pin the libraries that track their latest release")
+    r.add_argument("--failures", default=None, help="write the releases that failed their checks here (JSON)")
+    r.add_argument("--force", action="store_true", help="check the latest release again even when it is already pinned")
+    for sp in (m, p, r):
         sp.add_argument("--tree", default=None, help="the checkout holding libraries/ (default: this one)")
+        sp.add_argument("--resolved", default=None, required=sp is r,
+                        help="the resolved pins of tracking libraries (releases.json from the resolved branch)")
     args = ap.parse_args()
     global TREE
     if args.tree:
@@ -527,6 +669,9 @@ def main() -> int:
     if args.cmd == "pr":
         cmd_pr(args, rep)
         title = "Pull request checks"
+    elif args.cmd == "resolve":
+        cmd_resolve(args, rep)
+        title = "Tracking releases"
     else:
         cmd_manifests(args, rep)
         title = "Manifest checks"

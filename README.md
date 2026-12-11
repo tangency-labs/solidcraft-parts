@@ -39,7 +39,9 @@ Its layout is in [docs/index-format.md](docs/index-format.md).
    index.
 
 To ship a new version later, make a new release and open a pull request that changes `release`
-in your manifest.
+in your manifest. Repositories the maintainers list in `.github/tracking.txt` may instead track
+their latest release: each new release is checked and listed within the hour, without a pull
+request (see [docs/manifest.md](docs/manifest.md#tracking-the-latest-release)).
 
 ## Tiers
 

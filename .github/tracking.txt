@@ -1,0 +1,5 @@
+# Repositories whose manifest may track the latest release ("release": {"track": "latest", ...})
+# instead of pinning one. The resolver (.github/workflows/resolve.yml) pins each of their new
+# releases after the same checks a pinned release gets. One `owner/*` or `owner/repo` per line.
+# CI reads this file from the main branch, never from a pull request, and only maintainers change it.
+tangency-labs/*

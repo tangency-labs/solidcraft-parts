@@ -37,6 +37,8 @@ digits and hyphens.
 | `publisher` | yes | The GitHub account (user or organisation) that owns `repo`, lower case. Same as the folder. |
 | `repo` | yes | The library's public GitHub repository, `owner/name`. |
 | `release.tag` | yes | The tag of a published release in `repo`. |
+| `release.track` | tracking only | `"latest"`, in place of `tag`, `asset` and `sha256`: see [Tracking the latest release](#tracking-the-latest-release). |
+| `release.asset_glob` | tracking only | Which asset of the latest release is the library, such as `part-generators-*.zip`: exactly one asset must match. |
 | `release.asset` | yes | The `.zip` attached to that release. |
 | `release.sha256` | yes | The asset's SHA-256, lower-case hex. Clients refuse a download that doesn't match it. |
 | `release.commit` | no | The full commit SHA the tag points to. When given, CI checks the tag hasn't moved. |
@@ -50,3 +52,46 @@ digits and hyphens.
 | `homepage` | no | An `https` page about the library. Defaults to the repository. |
 | `tier` | yes | `unverified` in every pull request. Maintainers set `community` or `official`. |
 | `example` | no | Only on the example manifest. Example entries are left out of `index.json`. |
+
+## Why a release is pinned
+
+A manifest names one release by its tag, its asset and the asset's SHA-256, and clients refuse a
+download that doesn't match that hash. A library's files can therefore change only through a
+pull request a maintainer reviewed: retagging a release, replacing its asset or pushing a new one
+changes nothing anyone downloads until the manifest here changes too. That is why pins are the
+default, and the only choice for most libraries.
+
+## Tracking the latest release
+
+A repository listed in [.github/tracking.txt](../.github/tracking.txt) (maintainers choose it,
+starting with the tangency-labs organisation) may track its latest release instead of pinning
+one, so each new release is listed without a pull request:
+
+```json
+"release": { "track": "latest", "asset_glob": "part-generators-*.zip" }
+```
+
+Clients still only ever see a pin. The [Resolve workflow](../.github/workflows/resolve.yml) runs
+every hour, on a `repository_dispatch` of type `library-released`, and after a manifest change.
+For each tracking library it:
+
+1. takes the repository's newest published release that is not a pre-release (never an older
+   one than is listed);
+2. picks the one asset matching `asset_glob`;
+3. runs the same checks a pinned release gets in `scripts/check.py`: a public repository owned by
+   the publisher, a published release, the asset's size, a download, its file list (parts only,
+   no programs or scripts, no symbolic links, no unsafe paths), and the manifest schema;
+4. records the asset's SHA-256, its size and the commit the tag points to in `releases.json` on
+   the `resolved` branch, whose history keeps every pin;
+5. rebuilds `index.json`, which lists the library with that pinned `release` (tag, asset, sha256,
+   size, commit) and `"release_track": "latest"`.
+
+A release that fails any check is not listed: the last good pin stays and the workflow opens an
+issue. The daily index run downloads every pinned asset again, tracking or not, so an asset that
+changes after it was pinned shows up as a failed check. A tracking library is left out of the
+index until its first release passes.
+
+So tracking keeps the guarantee that matters to clients (what they download is what the index
+checked, byte for byte), and trades only the review of each new version, which is why it is
+limited to repositories the maintainers trust.
+
