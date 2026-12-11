@@ -20,7 +20,8 @@ releases.json). A release that fails leaves the last good pin in place and is wr
 failures file. With --network, `manifests` and `pr` check a tracking library's current pin.
 
 Nothing from a library's repository is ever run. The asset is downloaded, hashed and its zip
-directory read; it is never unpacked. Needs Python 3.10+ and the `jsonschema` package.
+directory read; it is never unpacked. A card picture (release.artwork) is downloaded, hashed and
+its PNG header read; it is never decoded. Needs Python 3.10+ and the `jsonschema` package.
 """
 
 from __future__ import annotations
@@ -54,6 +55,10 @@ TRACKING = ROOT / ".github" / "tracking.txt"
 
 # The largest asset CI downloads (GitHub's own limit for a release asset is 2 GiB).
 MAX_ASSET = 2 * 1024**3
+# A card picture (release.artwork): a PNG of at most 256 KiB, 64 to 1024 pixels a side.
+MAX_ARTWORK = 256 * 1024
+ARTWORK_PX = (64, 1024)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # File types the Parts Library panel shows.
 PART_EXTS = {".sc", ".solidcraft", ".step", ".stp", ".stl", ".3mf", ".obj", ".glb", ".gltf"}
 # Files that may sit beside the parts: pictures, notes, licences, glTF buffers.
@@ -273,6 +278,9 @@ def load_resolved(path: str | None) -> dict:
     return doc
 
 
+PIN_KEYS = ("tag", "asset", "sha256", "commit", "size", "artwork")
+
+
 def pinned(data: dict, resolved: dict) -> dict | None:
     """The manifest as clients see it: a tracking manifest with its resolved pin in place, or None before the first pin."""
     if not tracks(data):
@@ -280,7 +288,7 @@ def pinned(data: dict, resolved: dict) -> dict | None:
     pin = resolved.get("libraries", {}).get(data.get("id"))
     if not pin:
         return None
-    return {**data, "release": {k: v for k, v in pin.items() if k in ("tag", "asset", "sha256", "commit", "size")}}
+    return {**data, "release": {k: v for k, v in pin.items() if k in PIN_KEYS}}
 
 
 def check_unique(manifests: dict[str, dict], rep: Report) -> None:
@@ -330,6 +338,54 @@ def download_and_hash(url: str, limit: int, dest: Path) -> tuple[str, int]:
             h.update(chunk)
             f.write(chunk)
     return h.hexdigest(), size
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """(width, height) from a PNG's IHDR chunk; ValueError when the file is not a PNG."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if len(head) < 24 or head[:8] != PNG_SIGNATURE or head[12:16] != b"IHDR":
+        raise ValueError("it is not a PNG file")
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def check_artwork(rel: str, repo: str, tag: str, assets: list, art: dict, rep: Report, workdir: Path,
+                  fill: bool = False) -> None:
+    """Check a release's card picture: a PNG asset of the same release, its SHA-256, size and pixel size.
+    With fill (the resolver), sha256, size, width and height are recorded into `art` instead of compared."""
+    name = art["asset"]
+    asset = next((a for a in assets if a.get("name") == name), None)
+    if asset is None:
+        rep.error(rel, f"release {tag} has no artwork asset named {name!r}")
+        return
+    if asset.get("state") != "uploaded":
+        rep.error(rel, f"artwork {name} is not fully uploaded")
+        return
+    if asset.get("size", 0) > MAX_ARTWORK:
+        rep.error(rel, f"artwork {name} is {asset.get('size')} bytes; at most {MAX_ARTWORK} are allowed")
+        return
+    dest = workdir / "artwork.png"
+    try:
+        digest, size = download_and_hash(asset["browser_download_url"], MAX_ARTWORK, dest)
+        width, height = png_size(dest)
+    except (urllib.error.URLError, ValueError, OSError) as e:
+        rep.error(rel, f"artwork {name}: {e}")
+        return
+    dest.unlink(missing_ok=True)
+    lo, hi = ARTWORK_PX
+    if not (lo <= width <= hi and lo <= height <= hi):
+        rep.error(rel, f"artwork {name} is {width}x{height} pixels; each side must be {lo} to {hi}")
+        return
+    if fill:
+        art.update(sha256=digest, size=size, width=width, height=height)
+        rep.ok(f"{rel}: artwork {repo}@{tag}/{name} has SHA-256 {digest} ({size} bytes, {width}x{height})")
+        return
+    bad = [f"{k} is {got}, the manifest says {art[k]}" for k, got in
+           (("sha256", digest), ("size", size), ("width", width), ("height", height)) if k in art and art[k] != got]
+    for b in bad:
+        rep.error(rel, f"artwork {name}: {b}")
+    if not bad:
+        rep.ok(f"{rel}: artwork {repo}@{tag}/{name} matches its SHA-256 ({size} bytes, {width}x{height})")
 
 
 def check_zip(rel: str, path: Path, rep: Report) -> None:
@@ -439,6 +495,8 @@ def check_release(rel: str, data: dict, rep: Report, token: str | None, workdir:
         rep.ok(f"{rel}: {repo}@{tag}/{release['asset']} matches its SHA-256 ({size} bytes)")
     check_zip(rel, dest, rep)
     dest.unlink(missing_ok=True)
+    if "artwork" in release:
+        check_artwork(rel, repo, tag, rinfo.get("assets", []), release["artwork"], rep, workdir, fill)
 
 
 # ---------------------------------------------------------------- pull requests
@@ -560,7 +618,10 @@ def resolve_one(rel: str, data: dict, current: dict | None, token: str | None, f
     if status != 200 or not latest:
         return None, [f"{repo} has no published release (GitHub's latest release: HTTP {status})"], ""
     tag = latest.get("tag_name", "")
-    if current and current.get("tag") == tag and not force:
+    art_glob = data["release"].get("artwork_glob")
+    art_now = (current or {}).get("artwork", {}).get("asset")
+    art_same = (not art_glob and not art_now) or (art_glob and art_now and fnmatch.fnmatchcase(art_now, art_glob))
+    if current and current.get("tag") == tag and art_same and not force:
         return None, [], f"{rel}: still {tag}"
     if current and vtuple(tag) and vtuple(current.get("tag", "")) and vtuple(tag) < vtuple(current["tag"]):
         return None, [f"{repo}'s latest release {tag} is older than the listed {current['tag']}; the index never moves back"], ""
@@ -568,6 +629,11 @@ def resolve_one(rel: str, data: dict, current: dict | None, token: str | None, f
     if len(names) != 1:
         return None, [f"release {tag} of {repo} has {len(names)} assets matching {glob!r} (needs exactly one): {names}"], ""
     cand = {**data, "release": {"tag": tag, "asset": names[0]}}
+    if art_glob:
+        arts = [a.get("name", "") for a in latest.get("assets", []) if fnmatch.fnmatchcase(a.get("name", ""), art_glob)]
+        if len(arts) != 1:
+            return None, [f"release {tag} of {repo} has {len(arts)} assets matching {art_glob!r} (needs exactly one): {arts}"], ""
+        cand["release"]["artwork"] = {"asset": arts[0]}
     sub = Report()
     with tempfile.TemporaryDirectory() as d:
         check_release(rel, cand, sub, token, Path(d), fill=True)
@@ -577,7 +643,7 @@ def resolve_one(rel: str, data: dict, current: dict | None, token: str | None, f
     errors = [ln for ln in sub.lines if ln.startswith("- **error**")]
     if errors:
         return None, errors, ""
-    pin = {k: cand["release"][k] for k in ("tag", "asset", "sha256", "size", "commit") if k in cand["release"]}
+    pin = {k: cand["release"][k] for k in PIN_KEYS if k in cand["release"]}
     pin["published_at"] = latest.get("published_at")
     return pin, [], f"{rel}: {current.get('tag') if current else 'nothing'} -> {tag}"
 

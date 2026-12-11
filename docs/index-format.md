@@ -49,6 +49,9 @@ GitHub Pages:
   - `manifest`: the manifest's path in this repository.
   `release.commit` and `release.size` appear when the manifest gives them. `example: true`
   appears only in `index-with-examples.json`.
+  - `artwork` (optional): the library's card picture, `{"url", "sha256", "size", "width",
+    "height"}`, from the manifest's `release.artwork` (see
+    [manifest.md](manifest.md#card-picture)). `release` itself never carries it.
   - `release_track`: `"latest"` for a library that tracks its latest release. Its `release` is
     still a pin (with `commit` and `size`), the one the Resolve workflow last checked; see
     [manifest.md](manifest.md#tracking-the-latest-release). `source.resolved` is then the commit of
@@ -62,6 +65,8 @@ GitHub Pages:
 - Skip entries whose `format` or `format_version` you don't support, and entries whose
   `min_solidcraft` is newer than the running app (show them as needing an update).
 - Show `tier` as the same badge everywhere: Official, Community, Unverified.
+- Show `artwork` only when the downloaded bytes match its `sha256` and `size`; otherwise, and when
+  there is none, show the card without a picture (never an error). Scale it to fit; don't crop.
 - Unpack the zip into the library folder; never run anything from it.
 
 ## Signing
