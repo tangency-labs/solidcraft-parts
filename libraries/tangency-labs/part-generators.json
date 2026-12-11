@@ -6,11 +6,11 @@
   "publisher": "tangency-labs",
   "repo": "tangency-labs/solidcraft-part-generators",
   "release": {
-    "tag": "v0.3.0",
-    "asset": "part-generators-0.3.0.zip",
-    "sha256": "3ec3b9e3e1f4b46c12e4bc28db3025c5df49ba434413904a383a665e887b16cb",
-    "size": 57161614,
-    "commit": "503765d93d142588c7431dbc4a009ef40b639b86"
+    "tag": "v0.4.3",
+    "asset": "part-generators-0.4.3.zip",
+    "sha256": "d82bf253cca8d0102e59acf34c2d8959db5bfe99d6a762e42b47c6599cd15fa2",
+    "size": 121544554,
+    "commit": "ae7ec254d276246e58f64b461c3259aee7e98ea4"
   },
   "format": "folder",
   "format_version": 1,
