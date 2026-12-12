@@ -8,6 +8,7 @@
   "release": {
     "track": "latest",
     "asset_glob": "part-generators-*.zip",
+    "artwork_glob": "part-generators-card-*.png",
     "tag": "v0.4.7",
     "asset": "part-generators-0.4.7.zip",
     "sha256": "a960b6711bd256bc54a43914cb28b7f6929f15301cad19a84b8180dc98de4ead",
