@@ -43,6 +43,8 @@ digits and hyphens.
 | `release.sha256` | yes | The asset's SHA-256, lower-case hex. Clients refuse a download that doesn't match it. |
 | `release.commit` | no | The full commit SHA the tag points to. When given, CI checks the tag hasn't moved. |
 | `release.size` | no | The asset's size in bytes. When given, CI checks it. |
+| `release.artwork` | no | A card picture for the library: see [Card picture](#card-picture). |
+| `release.artwork_glob` | no, tracking only | Which asset of the latest release is the card picture, such as `part-generators-card-*.png`: exactly one asset must match. |
 | `format` | yes | What the asset holds. `folder` is the only format so far: see [library-format.md](library-format.md). |
 | `format_version` | yes | `1`. |
 | `min_solidcraft` | yes | The oldest SolidCraft release the library works in, `major.minor.patch`. The Parts Library panel first shipped in 0.49.1. |
@@ -77,12 +79,15 @@ For each tracking library it:
 
 1. takes the repository's newest published release that is not a pre-release (never an older
    one than is listed);
-2. picks the one asset matching `asset_glob`;
+2. picks the one asset matching `asset_glob` (and, with `artwork_glob`, the one card picture
+   matching it);
 3. runs the same checks a pinned release gets in `scripts/check.py`: a public repository owned by
    the publisher, a published release, the asset's size, a download, its file list (parts only,
-   no programs or scripts, no symbolic links, no unsafe paths), and the manifest schema;
-4. records the asset's SHA-256, its size and the commit the tag points to in `releases.json` on
-   the `resolved` branch, whose history keeps every pin;
+   no programs or scripts, no symbolic links, no unsafe paths), the card picture's checks (see
+   [Card picture](#card-picture)), and the manifest schema;
+4. records the asset's SHA-256, its size and the commit the tag points to (and the card
+   picture's SHA-256, size and pixel size) in `releases.json` on the `resolved` branch, whose
+   history keeps every pin;
 5. rebuilds `index.json`, which lists the library with that pinned `release` (tag, asset, sha256,
    size, commit) and `"release_track": "latest"`.
 
@@ -94,4 +99,30 @@ index until its first release passes.
 So tracking keeps the guarantee that matters to clients (what they download is what the index
 checked, byte for byte), and trades only the review of each new version, which is why it is
 limited to repositories the maintainers trust.
+
+## Card picture
+
+SolidCraft's library cards show a picture when the manifest gives one. It is a PNG attached to
+the same release as the library's zip, and it is pinned the same way:
+
+```json
+"release": {
+  "tag": "v1.2.0", "asset": "aluminium-extrusions-1.2.0.zip", "sha256": "…",
+  "artwork": { "asset": "aluminium-extrusions-card-1.2.0.png", "sha256": "…", "size": 48213, "width": 512, "height": 256 }
+}
+```
+
+- `asset`, `sha256`, `width` and `height` are required; `size` is optional.
+- PNG only, at most 256 KiB (262144 bytes), 64 to 1024 pixels a side. About 2:1 suits the card
+  (512x256); clients scale it to fit and never crop.
+- CI downloads it, checks its SHA-256 and size, and reads the width and height from the PNG
+  header; it is never decoded or run.
+- Your own picture of your own parts: no logos, photos or artwork you may not publish.
+
+A tracking manifest names it with `artwork_glob` instead (`"artwork_glob":
+"part-generators-card-*.png"`), and the resolver pins it with each release. A release whose
+picture fails a check is not listed, like any other failed check.
+
+`index.json` carries it as a top-level `artwork` with a `url`; see
+[index-format.md](index-format.md).
 

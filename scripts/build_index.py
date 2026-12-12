@@ -41,13 +41,19 @@ def git(*args: str) -> str:
 def entry(rel: str, data: dict, pin: dict | None = None) -> dict:
     tracking = data["release"].get("track") == "latest"
     if tracking:
-        data = {**data, "release": {k: v for k, v in pin.items() if k in ("tag", "asset", "sha256", "commit", "size")}}
+        data = {**data, "release": {k: v for k, v in pin.items() if k in ("tag", "asset", "sha256", "commit", "size", "artwork")}}
     out = {k: data[k] for k in FIELDS if k in data}
+    art = out.get("release", {}).get("artwork")
+    if "release" in out:
+        out["release"] = {k: v for k, v in out["release"].items() if k != "artwork"}
     out.setdefault("tags", [])
     out.setdefault("homepage", f"https://github.com/{data['repo']}")
     rel_ = data["release"]
     out["download_url"] = f"https://github.com/{data['repo']}/releases/download/{rel_['tag']}/{rel_['asset']}"
     out["manifest"] = rel
+    if art:
+        out["artwork"] = {"url": f"https://github.com/{data['repo']}/releases/download/{rel_['tag']}/{art['asset']}",
+                          **{k: art[k] for k in ("sha256", "size", "width", "height") if k in art}}
     if tracking:
         out["release_track"] = "latest"
     if data.get("example"):
