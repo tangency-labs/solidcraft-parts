@@ -50,41 +50,65 @@
       "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$"
     },
     "release": {
-      "description": "The pinned release SolidCraft downloads: a release tag in the repository, one asset attached to that release, and the asset's SHA-256.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["tag", "asset", "sha256"],
-      "properties": {
-        "tag": {
-          "description": "The release's tag, such as v1.2.0. A published release, not a draft.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/+-]*$"
+      "description": "What SolidCraft downloads: a pinned release, or (repositories in .github/tracking.txt only) the latest release, which the index resolves, checks and pins itself. See docs/manifest.md.",
+      "oneOf": [
+        {
+          "description": "A pinned release: a release tag in the repository, one asset attached to that release, and the asset's SHA-256.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tag", "asset", "sha256"],
+          "properties": {
+            "tag": {
+              "description": "The release's tag, such as v1.2.0. A published release, not a draft.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/+-]*$"
+            },
+            "commit": {
+              "description": "Optional: the full commit SHA the tag points to. When given, CI checks the tag still points there.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "asset": {
+              "description": "The file name of the release asset: a .zip holding the library folder.",
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 255,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*\\.zip$"
+            },
+            "sha256": {
+              "description": "SHA-256 of the asset file, lower-case hex.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "size": {
+              "description": "Optional: the asset's size in bytes. When given, CI checks it.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         },
-        "commit": {
-          "description": "Optional: the full commit SHA the tag points to. When given, CI checks the tag still points there.",
-          "type": "string",
-          "pattern": "^[0-9a-f]{40}$"
-        },
-        "asset": {
-          "description": "The file name of the release asset: a .zip holding the library folder.",
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 255,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*\\.zip$"
-        },
-        "sha256": {
-          "description": "SHA-256 of the asset file, lower-case hex.",
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "size": {
-          "description": "Optional: the asset's size in bytes. When given, CI checks it.",
-          "type": "integer",
-          "minimum": 1
+        {
+          "description": "A tracking release: the index's resolver lists the newest stable release once it passes the same checks as a pinned one, and index.json carries it pinned (tag, asset, sha256).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["track", "asset_glob"],
+          "properties": {
+            "track": {
+              "description": "Always \"latest\": the newest published release that is not a pre-release.",
+              "const": "latest"
+            },
+            "asset_glob": {
+              "description": "Which asset of that release is the library: a file-name pattern (* and ? wildcards) that exactly one asset must match, such as part-generators-*.zip.",
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 255,
+              "pattern": "^[A-Za-z0-9*?][A-Za-z0-9._+*?-]*\\.zip$"
+            }
+          }
         }
-      }
+      ]
     },
     "format": {
       "description": "What the asset holds. \"folder\": a .zip of a parts library folder, as the Parts Library panel reads it (subfolders of designs, STEP and mesh files). See docs/library-format.md.",

@@ -1,7 +1,9 @@
 # Builds index.json from the manifests on main and publishes it with GitHub Pages:
 #   https://tangency-labs.github.io/solidcraft-parts/index.json
 # Once a day it also checks every listed release again (the asset is still there and still
-# matches its SHA-256), so a changed or deleted release shows up here.
+# matches its SHA-256), so a changed or deleted release shows up here. Libraries that track their
+# latest release are listed with the pin the Resolve workflow last wrote to the resolved branch;
+# Resolve starts this workflow whenever a pin changes.
 name: Index
 
 on:
@@ -37,17 +39,27 @@ jobs:
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check -r scripts/requirements.txt
 
+      - name: The resolved pins of tracking libraries
+        id: resolved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/releases.json?ref=resolved" \
+            > "$RUNNER_TEMP/releases.json" 2>/dev/null || : > "$RUNNER_TEMP/releases.json"
+          echo "commit=$(gh api "repos/${GITHUB_REPOSITORY}/commits/resolved" --jq .sha 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
       - name: Check every manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # The daily run downloads and hashes every release again; a push checks the manifests only.
           NETWORK: ${{ github.event_name != 'push' && '--network' || '' }}
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -I scripts/check.py manifests $NETWORK
+          "$RUNNER_TEMP/venv/bin/python" -I scripts/check.py manifests $NETWORK --resolved "$RUNNER_TEMP/releases.json"
 
       - name: Build index.json
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -I scripts/build_index.py --out site --include-examples
+          "$RUNNER_TEMP/venv/bin/python" -I scripts/build_index.py --out site --include-examples \
+            --resolved "$RUNNER_TEMP/releases.json" --resolved-commit "${{ steps.resolved.outputs.commit }}"
           mkdir -p site/schema && cp schema/library.schema.json site/schema/library.schema.json
           cat > site/index.html <<'HTML'
           <!doctype html><meta charset="utf-8"><title>SolidCraft parts index</title>

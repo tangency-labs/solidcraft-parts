@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Build index.json from the manifests in libraries/.
 
-    python3 scripts/build_index.py [--out DIR] [--include-examples]
+    python3 scripts/build_index.py [--out DIR] [--include-examples] [--resolved FILE]
 
 The index is what SolidCraft and workshop.solidcraft.io read. Its layout is described in
 docs/index-format.md. Example entries are left out unless --include-examples is given.
 The output is the same for the same commit: entries are sorted by id and the time stamp is the
 commit's.
+
+A manifest that tracks the latest release is listed with the release the resolver last pinned
+(--resolved: releases.json from the `resolved` branch), so every entry clients read is pinned
+to a tag, an asset and its SHA-256. A tracking library with no pin yet is left out.
 """
 
 from __future__ import annotations
@@ -34,31 +38,41 @@ def git(*args: str) -> str:
         return ""
 
 
-def entry(rel: str, data: dict) -> dict:
+def entry(rel: str, data: dict, pin: dict | None = None) -> dict:
+    tracking = data["release"].get("track") == "latest"
+    if tracking:
+        data = {**data, "release": {k: v for k, v in pin.items() if k in ("tag", "asset", "sha256", "commit", "size")}}
     out = {k: data[k] for k in FIELDS if k in data}
     out.setdefault("tags", [])
     out.setdefault("homepage", f"https://github.com/{data['repo']}")
     rel_ = data["release"]
     out["download_url"] = f"https://github.com/{data['repo']}/releases/download/{rel_['tag']}/{rel_['asset']}"
     out["manifest"] = rel
+    if tracking:
+        out["release_track"] = "latest"
     if data.get("example"):
         out["example"] = True
     return out
 
 
-def build(include_examples: bool) -> dict:
+def build(include_examples: bool, resolved: dict) -> dict:
     libraries = []
     for path in sorted((ROOT / "libraries").glob("*/*.json")):
         rel = path.relative_to(ROOT).as_posix()
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("example") and not include_examples:
             continue
-        libraries.append(entry(rel, data))
+        pin = resolved.get("libraries", {}).get(data.get("id"))
+        if data["release"].get("track") == "latest" and not pin:
+            print(f"{rel}: tracks the latest release; left out until the resolver pins one")
+            continue
+        libraries.append(entry(rel, data, pin))
     libraries.sort(key=lambda e: e["id"])
     return {
         "index_version": INDEX_VERSION,
         "generated_at": git("log", "-1", "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--format=%cd") or None,
-        "source": {"repo": REPO, "commit": git("rev-parse", "HEAD") or None},
+        "source": {"repo": REPO, "commit": git("rev-parse", "HEAD") or None,
+                   **({"resolved": resolved["commit"]} if resolved.get("commit") else {})},
         "libraries": libraries,
     }
 
@@ -73,14 +87,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="site", help="output folder (default: site)")
     ap.add_argument("--include-examples", action="store_true", help="also write index-with-examples.json")
+    ap.add_argument("--resolved", default=None, help="releases.json from the resolved branch (tracking libraries' pins)")
+    ap.add_argument("--resolved-commit", default=None, help="the resolved branch's commit, recorded in source")
     args = ap.parse_args()
+    resolved = json.loads(Path(args.resolved).read_text(encoding="utf-8")) if args.resolved and Path(args.resolved).exists() \
+        and Path(args.resolved).read_text(encoding="utf-8").strip() else {}
+    if args.resolved_commit:
+        resolved["commit"] = args.resolved_commit
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    doc = build(False)
+    doc = build(False, resolved)
     write(out / "index.json", doc)
     print(f"index.json: {len(doc['libraries'])} libraries")
     if args.include_examples:
-        ex = build(True)
+        ex = build(True, resolved)
         write(out / "index-with-examples.json", ex)
         print(f"index-with-examples.json: {len(ex['libraries'])} libraries")
     return 0
