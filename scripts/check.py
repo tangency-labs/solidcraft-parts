@@ -49,6 +49,10 @@ PART_EXTS = {".sc", ".solidcraft", ".step", ".stp", ".stl", ".3mf", ".obj", ".gl
 # Files that may sit beside the parts: pictures, notes, licences, glTF buffers.
 SIDE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".md", ".txt", ".pdf", ".json", ".bin", ".mtl"}
 SIDE_NAMES = {"license", "licence", "copying", "notice", "readme", "authors", "changelog"}
+# A generator package (docs/library-format.md, "Generator packages"): a folder holding generator.toml. Inside one, these
+# files are the package's data: its manifest, its sandboxed Rhai script and its tables. Outside a package they are not
+# allowed to pass silently.
+PACKAGE_EXTS = {".toml", ".rhai", ".csv"}
 # Programs and scripts have no place in a parts library.
 BANNED_EXTS = {
     ".exe", ".dll", ".so", ".dylib", ".msi", ".app", ".bat", ".cmd", ".com", ".ps1", ".sh", ".bash",
@@ -287,6 +291,7 @@ def check_zip(rel: str, path: Path, rep: Report) -> None:
     parts = 0
     other: list[str] = []
     with zf:
+        packages = {n.rsplit("/", 1)[0] + "/" for n in zf.namelist() if n.rsplit("/", 1)[-1] == "generator.toml" and "/" in n}
         for info in zf.infolist():
             name = info.filename
             if name.startswith("/") or "\\" in name or re.match(r"^[A-Za-z]:", name) or ".." in name.split("/"):
@@ -302,16 +307,19 @@ def check_zip(rel: str, path: Path, rep: Report) -> None:
             ext = os.path.splitext(leaf)[1].lower()
             if ext in BANNED_EXTS:
                 rep.error(rel, f"programs and scripts don't belong in a parts library: {name!r}")
+            elif any(name.startswith(pkg) for pkg in packages):
+                if ext not in PACKAGE_EXTS | PART_EXTS | SIDE_EXTS and os.path.splitext(leaf)[0].lower() not in SIDE_NAMES:
+                    other.append(name)
             elif ext in PART_EXTS:
                 parts += 1
             elif leaf.startswith(".") or leaf.startswith("~") or ext in SIDE_EXTS or os.path.splitext(leaf)[0].lower() in SIDE_NAMES:
                 pass
             else:
                 other.append(name)
-    if parts == 0:
-        rep.error(rel, "the zip holds no parts (.sc, .step, .stp, .stl, .3mf, .obj, .glb or .gltf files)")
+    if parts == 0 and not packages:
+        rep.error(rel, "the zip holds no parts (.sc, .step, .stp, .stl, .3mf, .obj, .glb or .gltf files) and no generator packages")
     else:
-        rep.ok(f"{rel}: the zip holds {parts} part file(s)")
+        rep.ok(f"{rel}: the zip holds {parts} part file(s)" + (f" and {len(packages)} generator package(s)" if packages else ""))
     if other:
         shown = ", ".join(repr(x) for x in other[:5]) + (" and more" if len(other) > 5 else "")
         rep.warn(rel, f"{len(other)} file(s) the Parts Library panel doesn't show: {shown}")
