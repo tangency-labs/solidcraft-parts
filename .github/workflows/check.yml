@@ -47,6 +47,13 @@ jobs:
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check -r tools/scripts/requirements.txt
 
+      - name: The resolved pins of tracking libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/releases.json?ref=resolved" \
+            > "$RUNNER_TEMP/releases.json" 2>/dev/null || : > "$RUNNER_TEMP/releases.json"
+
       - name: Check the changes
         env:
           # The job's own read-only token, used only to read public repository data from the
@@ -56,4 +63,4 @@ jobs:
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           "$RUNNER_TEMP/venv/bin/python" -I tools/scripts/check.py pr \
-            --tree pr --base "$BASE_SHA" --head HEAD --author "$AUTHOR" --network
+            --tree pr --base "$BASE_SHA" --head HEAD --author "$AUTHOR" --network --resolved "$RUNNER_TEMP/releases.json"
