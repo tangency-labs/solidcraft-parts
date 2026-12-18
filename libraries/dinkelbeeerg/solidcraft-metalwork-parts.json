@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/library.schema.json",
+  "manifest_version": 1,
+  "id": "dinkelbeeerg.solidcraft-metalwork-parts",
+  "name": "Metalwork parts",
+  "publisher": "dinkelbeeerg",
+  "repo": "Dinkelbeeerg/solidcraft-metalwork-parts",
+  "release": {
+    "tag": "v0.1.0",
+    "asset": "solidcraft-metalwork-parts-0.1.0.zip",
+    "sha256": "c9952ab2d6e1d791bdb7193a600e5f4044e998fbd425dae6df95864307430be5",
+    "size": 3838421
+  },
+  "format": "folder",
+  "format_version": 1,
+  "min_solidcraft": "0.49.1",
+  "license": "CC-BY-4.0",
+  "description": "Small steel-fabrication parts (step angle, base plate, railing post, fixed ladder, wall and gutter brackets, sheet trim) and parametric IPE, HEA and HEB bars, modelled from example dimensions.",
+  "tags": [
+    "steel",
+    "metalwork",
+    "fabrication",
+    "profiles",
+    "ipe",
+    "hea",
+    "heb",
+    "stairs",
+    "railings"
+  ],
+  "homepage": "https://github.com/Dinkelbeeerg/solidcraft-metalwork-parts",
+  "tier": "unverified"
+}
