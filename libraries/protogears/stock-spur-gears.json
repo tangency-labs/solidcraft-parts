@@ -1,0 +1,29 @@
+{
+  "$schema": "../../schema/library.schema.json",
+  "manifest_version": 1,
+  "id": "protogears.stock-spur-gears",
+  "name": "Protogears stock spur gears",
+  "publisher": "protogears",
+  "repo": "Protogears/solidcraft-gears",
+  "release": {
+    "tag": "v1.0.0",
+    "asset": "protogears-stock-spur-gears-1.0.0.zip",
+    "sha256": "37cc61d5a5e7842a4b230208e08f76762a36b45a889ee1e1d156de4a7d061fe5",
+    "size": 138620168,
+    "commit": "15cbc1786ee5fb762214674467d119b987df114b"
+  },
+  "format": "folder",
+  "format_version": 1,
+  "min_solidcraft": "0.67.1",
+  "license": "CC-BY-4.0",
+  "description": "1,370 nylon spur gears, module 0.5 to 3 and 48 to 12 DP, 12 to 100 teeth, plain bore or hub with set screws. Each carries its Protogears part number, so it can be ordered from the bill of materials.",
+  "tags": [
+    "gears",
+    "spur-gears",
+    "mechanical",
+    "nylon",
+    "robotics"
+  ],
+  "homepage": "https://protogears.com",
+  "tier": "unverified"
+}
