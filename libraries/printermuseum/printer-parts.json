@@ -1,0 +1,29 @@
+{
+  "$schema": "../../schema/library.schema.json",
+  "manifest_version": 1,
+  "id": "printermuseum.printer-parts",
+  "name": "3D Printer Parts",
+  "publisher": "printermuseum",
+  "repo": "printermuseum/printer-parts",
+  "release": {
+    "tag": "v1.0.1",
+    "asset": "printer-parts-1.0.1.zip",
+    "sha256": "141caa569afee4eaa0e278dc69c714f2044ccd59de2ea5dfeb5530bcd6c619a9",
+    "size": 7477719
+  },
+  "format": "folder",
+  "format_version": 1,
+  "min_solidcraft": "0.72.0",
+  "license": "CC0-1.0 AND CC-BY-SA-3.0",
+  "description": "The bought parts of 3D printers (\"vitamins\"), with sizes to pick: hot ends, extruders, fans, blowers, probes, plugs, couplers, leadscrews, pulleys and bearings. Our own drawings are CC0; the folder from Printrbot's published CAD is CC BY-SA 3.0.",
+  "tags": [
+    "3d-printer",
+    "vitamins",
+    "hotend",
+    "fan",
+    "leadscrew",
+    "connectors"
+  ],
+  "homepage": "https://github.com/printermuseum/printer-parts",
+  "tier": "unverified"
+}
