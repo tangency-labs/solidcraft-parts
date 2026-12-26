@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/library.schema.json",
+  "manifest_version": 1,
+  "id": "mattward5500.aid-cad-reference-library",
+  "name": "AiD CAD Reference Library",
+  "publisher": "mattward5500",
+  "repo": "mattward5500/aid-cad-reference-library",
+  "release": {
+    "tag": "v0.1.2-solidcraft.1",
+    "asset": "AiD-CAD-Reference-Library-Native-SolidCraft-v0.1.2-sc.1.zip",
+    "sha256": "fb900ed5bb81bea6129e275f884f3420c74bcf36c8cf65ee7a4282ce07a0d17e",
+    "size": 32068981,
+    "commit": "1293da40f9e46a43dbdb3ab6a18c4378fef70274"
+  },
+  "format": "folder",
+  "format_version": 1,
+  "min_solidcraft": "0.67.1",
+  "license": "CC-BY-NC-4.0",
+  "description": "100 original editable parametric CAD models by AI Design Studio, covering enclosures, printed joinery, fastening, consumer products, mechanisms and organic surfaces. Includes previews, notes and a video walkthrough linked from the GitHub repository.",
+  "tags": [
+    "parametric",
+    "reference",
+    "3d-printing",
+    "enclosures",
+    "mechanisms",
+    "joinery",
+    "product-design",
+    "education"
+  ],
+  "homepage": "https://github.com/mattward5500/aid-cad-reference-library",
+  "tier": "unverified"
+}
