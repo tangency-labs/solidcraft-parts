@@ -49,6 +49,10 @@ GitHub Pages:
   - `manifest`: the manifest's path in this repository.
   `release.commit` and `release.size` appear when the manifest gives them. `example: true`
   appears only in `index-with-examples.json`.
+  - `release_track`: `"latest"` for a library that tracks its latest release. Its `release` is
+    still a pin (with `commit` and `size`), the one the Resolve workflow last checked; see
+    [manifest.md](manifest.md#tracking-the-latest-release). `source.resolved` is then the commit of
+    the `resolved` branch the pins came from.
 - New fields may be added within a version; clients ignore fields they don't know.
 
 ## Reading it

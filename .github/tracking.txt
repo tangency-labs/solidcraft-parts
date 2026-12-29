@@ -1,0 +1,6 @@
+# Repositories whose manifest may track the latest release ("release": {"track": "latest", ...})
+# instead of pinning one. The resolver (.github/workflows/resolve.yml) pins each of their new
+# releases after the same checks a pinned release gets. One `owner/repo` per line, so each repository
+# opts in on purpose. Only repositories of the tangency-labs organisation ever go here.
+# CI reads this file from the main branch, never from a pull request, and only maintainers change it.
+tangency-labs/solidcraft-part-generators

@@ -1,0 +1,126 @@
+# Pins the libraries whose manifest tracks the latest release (repositories in .github/tracking.txt).
+# Every hour, on a repository_dispatch "library-released" and after a manifest change on main, it
+# checks each one's newest stable release exactly as a pinned release is checked (scripts/check.py:
+# repository, release, size, download, SHA-256, file list), and writes the passing pins to
+# releases.json on the `resolved` branch. That branch is not main, so no pull request is needed and
+# the repository's own GITHUB_TOKEN is enough. A changed pin rebuilds index.json. A release that
+# fails keeps the last good pin listed and opens an issue.
+name: Resolve
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  repository_dispatch:
+    types: [library-released]
+  push:
+    branches: [main]
+    paths: ["libraries/**", ".github/tracking.txt", "scripts/check.py", "schema/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the resolved branch only (main is protected by its ruleset)
+  issues: write     # a failed release
+  actions: write    # start the Index workflow when a pin changed
+
+concurrency:
+  group: resolve
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: resolve
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the schema validator
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check -r scripts/requirements.txt
+
+      - name: The last good pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/releases.json?ref=resolved" \
+            > "$RUNNER_TEMP/releases.json" 2>/dev/null || : > "$RUNNER_TEMP/releases.json"
+          cp "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/releases.before.json"
+
+      - name: Resolve and check the latest releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I scripts/check.py resolve \
+            --resolved "$RUNNER_TEMP/releases.json" --failures "$RUNNER_TEMP/failures.json"
+
+      - name: Did a pin change
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if cmp -s "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/releases.before.json"; then
+            echo "No pin changed."; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # The first run creates the branch at main's commit; after that it only ever moves forward.
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/resolved" > /dev/null 2>&1; then
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref=refs/heads/resolved -f sha="${GITHUB_SHA}" > /dev/null
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Checked out only after every check above has run, into its own folder; nothing from a
+      # library is ever run, and nothing in this checkout is run either: only releases.json is written.
+      - name: Check out the resolved branch
+        if: steps.changed.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: resolved
+          path: resolved-branch
+
+      - name: Commit and push the pins
+        id: write
+        if: steps.changed.outputs.changed == 'true'
+        working-directory: resolved-branch
+        run: |
+          cp "$RUNNER_TEMP/releases.json" releases.json
+          tags=$(jq -r '.libraries | to_entries | map("\(.key) \(.value.tag)") | join(", ")' releases.json)
+          git add releases.json
+          git -c user.name="github-actions[bot]" -c user.email="41898783+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Resolve tracking releases: ${tags}"
+          git push -q origin HEAD:resolved
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild index.json
+        if: steps.write.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run index.yml --ref main --repo "${GITHUB_REPOSITORY}"
+
+      - name: Open an issue for each release that failed
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/failures.json" ] || exit 0
+          jq -c '.[]' "$RUNNER_TEMP/failures.json" | while read -r f; do
+            id=$(jq -r .id <<<"$f"); kept=$(jq -r '.kept // "nothing"' <<<"$f")
+            title="Tracking: the latest release of ${id} was not listed"
+            if gh issue list --repo "${GITHUB_REPOSITORY}" --state open --search "\"${title}\" in:title" --json number --jq '.[0].number' | grep -q .; then
+              continue
+            fi
+            {
+              echo "The resolver did not list the newest release of \`${id}\` ($(jq -r .repo <<<"$f")); the index keeps ${kept}."
+              echo
+              jq -r '.errors[]' <<<"$f"
+              echo
+              echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. The issue can be closed once a release passes."
+            } > "$RUNNER_TEMP/issue.md"
+            gh issue create --repo "${GITHUB_REPOSITORY}" --title "${title}" --body-file "$RUNNER_TEMP/issue.md"
+          done
