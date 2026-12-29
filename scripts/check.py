@@ -260,7 +260,7 @@ def tracks(data: dict) -> bool:
 
 
 def trusted_trackers() -> list[str]:
-    """.github/tracking.txt: one `owner/*` or `owner/repo` per line, read from the checks' own checkout."""
+    """.github/tracking.txt: one `owner/repo` per line (no wildcards), read from the checks' own checkout."""
     if not TRACKING.exists():
         return []
     out = []
@@ -272,9 +272,8 @@ def trusted_trackers() -> list[str]:
 
 
 def may_track(repo: str) -> bool:
-    repo = repo.lower()
-    owner = repo.split("/", 1)[0]
-    return any(t == repo or t == f"{owner}/*" for t in trusted_trackers())
+    """True only for a repository that .github/tracking.txt names itself; an `owner/*` line matches nothing."""
+    return repo.lower() in trusted_trackers()
 
 
 def load_resolved(path: str | None) -> dict:
